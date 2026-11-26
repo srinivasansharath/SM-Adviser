@@ -44,15 +44,21 @@ struct PortfolioWidgetView: View {
     let entry: PortfolioEntry
 
     var body: some View {
-        if let data = entry.data {
-            switch family {
-            case .systemSmall: SmallView(data: data, stale: entry.stale)
-            case .systemLarge: ListView(data: data, period: entry.period, maxRows: 8, stale: entry.stale)
-            default: ListView(data: data, period: entry.period, maxRows: 4, stale: entry.stale)
+        Group {
+            if let data = entry.data {
+                switch family {
+                case .systemSmall: SmallView(data: data, stale: entry.stale)
+                case .systemLarge: ListView(data: data, period: entry.period, maxRows: 8, stale: entry.stale)
+                default: ListView(data: data, period: entry.period, maxRows: 3, compact: true, stale: entry.stale)
+                }
+            } else {
+                ErrorView(message: entry.error ?? "No data")
             }
-        } else {
-            ErrorView(message: entry.error ?? "No data")
         }
+        // Light-on-dark in every Home Screen mode: the full-colour backdrop is a fixed dark slab,
+        // and Clear / Tinted keep only alpha, where the dark scheme's secondary/tertiary give the
+        // right hierarchy on glass.
+        .environment(\.colorScheme, .dark)
     }
 }
 
@@ -60,7 +66,7 @@ struct PortfolioWidget: Widget {
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: "PortfolioWidget", provider: Provider()) { entry in
             PortfolioWidgetView(entry: entry)
-                .containerBackground(.fill.tertiary, for: .widget)
+                .containerBackground(for: .widget) { WidgetBackdrop() }
         }
         .configurationDisplayName("SM Adviser")
         .description("Your portfolio with Hold / Watch / Trim / Exit signals.")
