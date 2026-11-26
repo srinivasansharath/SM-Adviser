@@ -25,11 +25,26 @@ enum MarketClock {
 
     /// "12:34" in IST from an ISO-8601 timestamp; empty string if it can't be parsed.
     static func shortTime(_ iso: String?) -> String {
-        guard let iso else { return "" }
+        guard let d = parse(iso) else { return "" }
+        return format(d, "HH:mm")
+    }
+
+    /// Like `shortTime`, but carries the day ("14 Nov 15:30") unless it's today in IST. For stale
+    /// data, where a bare "15:30" would read as this afternoon.
+    static func shortStamp(_ iso: String?, now: Date = Date()) -> String {
+        guard let d = parse(iso) else { return "" }
+        return format(d, istCalendar.isDate(d, inSameDayAs: now) ? "HH:mm" : "d MMM HH:mm")
+    }
+
+    private static func parse(_ iso: String?) -> Date? {
+        guard let iso else { return nil }
         let parser = ISO8601DateFormatter()
         parser.formatOptions = [.withInternetDateTime]
-        guard let d = parser.date(from: iso) else { return "" }
-        let f = DateFormatter(); f.timeZone = ist; f.dateFormat = "HH:mm"
+        return parser.date(from: iso)
+    }
+
+    private static func format(_ d: Date, _ pattern: String) -> String {
+        let f = DateFormatter(); f.timeZone = ist; f.dateFormat = pattern
         return f.string(from: d)
     }
 }

@@ -23,6 +23,15 @@ enum PortfolioService {
             SettingsStore.cachedWidget = data     // remember the last good payload
             SettingsStore.cachedWidgetAt = Date() // ...and when we fetched it (for "Updated Xm ago")
             return (decoded, nil)
+        } catch let e as URLError {
+            switch e.code {
+            case .cannotFindHost, .dnsLookupFailed, .cannotConnectToHost, .timedOut:
+                // A tailnet-only server is unresolvable when the phone's VPN is off — which is
+                // how iOS updates leave Tailscale after the reboot. Say so, not "hostname not found".
+                return (nil, "Can't reach your server. Is your VPN (e.g. Tailscale) connected?")
+            default:
+                return (nil, e.localizedDescription)
+            }
         } catch {
             return (nil, error.localizedDescription)
         }

@@ -6,6 +6,8 @@ struct PortfolioEntry: TimelineEntry {
     let data: WidgetData?
     let error: String?
     let period: Period
+    /// True when the live fetch failed and `data` is the last cached payload.
+    var stale = false
 }
 
 struct Provider: TimelineProvider {
@@ -21,7 +23,16 @@ struct Provider: TimelineProvider {
     func getTimeline(in context: Context, completion: @escaping (Timeline<PortfolioEntry>) -> Void) {
         Task {
             let result = await PortfolioService.fetch()
-            let entry = PortfolioEntry(date: Date(), data: result.data, error: result.error, period: PeriodStore.current)
+            let entry: PortfolioEntry
+            if result.data == nil, let cached = PortfolioService.cached() {
+                // Server unreachable (VPN dropped after an iOS update, offline, server down): keep
+                // the last good payload on screen, marked stale and dated, instead of blanking the
+                // widget. Same stale-while-revalidate the app does.
+                entry = PortfolioEntry(date: Date(), data: cached, error: result.error,
+                                       period: PeriodStore.current, stale: true)
+            } else {
+                entry = PortfolioEntry(date: Date(), data: result.data, error: result.error, period: PeriodStore.current)
+            }
             // Brisk (~15 min) while the market is open so "today" stays near-live; relaxed otherwise.
             completion(Timeline(entries: [entry], policy: .after(MarketClock.nextRefresh())))
         }
@@ -35,9 +46,9 @@ struct PortfolioWidgetView: View {
     var body: some View {
         if let data = entry.data {
             switch family {
-            case .systemSmall: SmallView(data: data)
-            case .systemLarge: ListView(data: data, period: entry.period, maxRows: 8)
-            default: ListView(data: data, period: entry.period, maxRows: 4)
+            case .systemSmall: SmallView(data: data, stale: entry.stale)
+            case .systemLarge: ListView(data: data, period: entry.period, maxRows: 8, stale: entry.stale)
+            default: ListView(data: data, period: entry.period, maxRows: 4, stale: entry.stale)
             }
         } else {
             ErrorView(message: entry.error ?? "No data")

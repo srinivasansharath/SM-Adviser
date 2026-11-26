@@ -102,6 +102,7 @@ struct ListView: View {
     let data: WidgetData
     let period: Period
     let maxRows: Int
+    var stale = false
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
             PortfolioHeader(data: data)
@@ -109,16 +110,36 @@ struct ListView: View {
             Divider()
             ForEach(data.holdings.prefix(maxRows)) { HoldingRow(h: $0, period: period) }
             Spacer(minLength: 0)
-            let t = MarketClock.shortTime(data.pricesAsOf)
-            if !t.isEmpty {
-                Text("Prices as of \(t)").font(.system(size: 8)).foregroundStyle(.secondary)
+            if stale {
+                StaleLine(data: data)
+            } else {
+                let t = MarketClock.shortTime(data.pricesAsOf)
+                if !t.isEmpty {
+                    Text("Prices as of \(t)").font(.system(size: 8)).foregroundStyle(.secondary)
+                }
             }
         }
     }
 }
 
+/// Replaces the "Prices as of" footer when the refresh failed and the widget is showing its last
+/// cached payload. Dated, so days-old numbers can't pass for today's.
+struct StaleLine: View {
+    let data: WidgetData
+    var compact = false
+    var body: some View {
+        let t = MarketClock.shortStamp(data.pricesAsOf ?? data.asOf)
+        let lead = compact ? "Stale" : "Couldn't refresh"
+        Label(t.isEmpty ? lead : "\(lead) · data from \(t)", systemImage: "wifi.exclamationmark")
+            .font(.system(size: 8, weight: .semibold))
+            .foregroundStyle(.orange)
+            .lineLimit(1).minimumScaleFactor(0.7)
+    }
+}
+
 struct SmallView: View {
     let data: WidgetData
+    var stale = false
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
             Text("SM Adviser").font(.system(size: 9, weight: .bold)).foregroundStyle(.secondary)
@@ -135,7 +156,10 @@ struct SmallView: View {
                     .font(.system(size: 11, weight: .semibold))
                     .foregroundStyle(a > 0 ? .orange : .green)
             }
-            if let first = data.holdings.first(where: { $0.classification == "Trim Candidate" || $0.classification == "Exit Candidate" }) {
+            // Stale takes the last line's slot, so the small widget's height doesn't grow.
+            if stale {
+                StaleLine(data: data, compact: true)
+            } else if let first = data.holdings.first(where: { $0.classification == "Trim Candidate" || $0.classification == "Exit Candidate" }) {
                 Text("\(first.symbol): \(first.classification ?? "")")
                     .font(.system(size: 9)).foregroundStyle(.secondary).lineLimit(1)
             }
