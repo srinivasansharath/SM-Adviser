@@ -7,7 +7,7 @@ options:
 settings:
   base:
     MARKETING_VERSION: "2.3"
-    CURRENT_PROJECT_VERSION: "6"
+    CURRENT_PROJECT_VERSION: "7"
     SWIFT_VERSION: "5.0"
     TARGETED_DEVICE_FAMILY: "1"   # iPhone only (avoids iPad multitasking-orientation requirement)
     SDKROOT: iphoneos
