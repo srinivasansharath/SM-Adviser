@@ -56,7 +56,9 @@ services **morning-run**, **intraday-run**, **weekly-screen**, **migrate** (run 
 restart, not rebuild (deps change = `--build`). On the Mac Mini the Docker daemon is **Colima**, and
 its `$HOME` mount must be **writable** (`--mount "$HOME/sm-adviser:w"`) or every run fails to write
 `reports_out/`. Schedules are **launchd** agents in `deploy/macos/`, all routed through
-`sma-job.sh`; job logs are `~/Library/Logs/sm-adviser/*.log`, not journald.
+`sma-job.sh`; job logs are `~/Library/Logs/sm-adviser/*.log`, not journald. `sma-job.sh` retries a
+failed **morning-run** every 10 min until 09:00 and alerts only after the last attempt fails, so
+an 08:10 "attempt 2" in the log is the retry working, not a duplicate run.
 
 ## Conventions & gotchas
 - **DB schema:** SQLite (dev/tests) auto-creates via `create_all`; **Postgres is Alembic-managed**.

@@ -32,7 +32,7 @@ Same `docker-compose.yml` as Linux. What differs on macOS:
 
 | Job | Schedule | Alerts on failure |
 |---|---|---|
-| `com.sharath.sm-adviser.morning` | Mon–Fri 08:00 IST | yes |
+| `com.sharath.sm-adviser.morning` | Mon–Fri 08:00 IST | yes, once retries run out (~09:00) |
 | `com.sharath.sm-adviser.intraday` | every 15 min, gated to Mon–Fri 09:00–15:45 | no (by design) |
 | `com.sharath.sm-adviser.weekly` | Sun 07:00 IST | yes |
 | `com.sharath.sm-adviser.watchdog` | every 20 min + at login | it *is* the alerting |
@@ -44,6 +44,16 @@ Everything routes through **`sma-job.sh`**, which exists because launchd won't d
 it fixes up the minimal launchd `PATH`, starts Colima if the VM is down, gates the intraday tick
 to market hours so we don't spin ~70 pointless containers a day, and sends the failure mail that
 systemd's `OnFailure=` used to.
+
+**morning-run retries before it alerts.** A failed attempt is retried every 10 min as long as the
+next attempt can still start by 09:00, so the 08:00 run gets attempts at 08:00, 08:10 … 09:00,
+all done before the 09:15 open. The heartbeat and failure mail reflect only the final outcome, so
+a Kite/Yahoo blip that a retry absorbs produces no email (the log still shows every attempt).
+This exists because a single Kite 503 at 08:00 on 2026-11-30 cost that day's report. The cost:
+a genuine bug now alerts at ~09:00 instead of ~08:00. Knobs: `SMA_RETRY_EVERY_MIN` (default 10) and
+`SMA_RETRY_UNTIL` (HHMM, default `0900`; `0000` disables). A run started after the deadline,
+such as an afternoon manual re-run, fails fast. The weekly screen and intraday tick never retry.
+Covered by `tests/test_sma_job.py`.
 
 ## Install / update / remove
 

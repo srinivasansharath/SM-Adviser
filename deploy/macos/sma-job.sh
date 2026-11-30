@@ -11,6 +11,7 @@
 #   3. launchd has no `OnFailure=`, so failure alerting has to live here.
 #   4. The intraday tick fires every 15 min all day; gating here avoids ~70 pointless
 #      container starts outside market hours.
+#   5. launchd can't retry a failed run either, so morning-run's retry loop lives here (step 3).
 set -uo pipefail
 
 JOB="${1:?usage: sma-job.sh <morning-run|intraday-run|weekly-screen>}"
@@ -20,7 +21,9 @@ LOG="$LOG_DIR/$JOB.log"
 mkdir -p "$LOG_DIR"
 
 # Homebrew first: that's where colima + docker live on Apple Silicon.
-export PATH="/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+# SMA_PATH_PREPEND is a test seam (tests/test_sma_job.py puts stub docker/date/sleep first);
+# it is unset in production.
+export PATH="${SMA_PATH_PREPEND:+$SMA_PATH_PREPEND:}/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
 
 log() { printf '[%s] %s\n' "$(date '+%F %T %Z')" "$*" >>"$LOG"; }
 
@@ -51,12 +54,42 @@ if command -v colima >/dev/null 2>&1; then
   fi
 fi
 
-# --- 3. Run the job -------------------------------------------------------------
+# --- 3. Run the job (morning-run retries until a deadline) ----------------------
+# Kite, Yahoo and the headless login all fail transiently, and a single failed attempt used to
+# cost the whole day's report (2026-11-30: Kite answered holdings() with an HTML 503 at 08:00
+# and was back within the hour). So morning-run retries every SMA_RETRY_EVERY_MIN minutes for
+# as long as the next attempt would still START by SMA_RETRY_UNTIL (HHMM, default 0900): with
+# the 08:00 schedule that is attempts at 08:00, 08:10 ... 09:00, done before the 09:15 open.
+# Heartbeat and alert below fire only on the final outcome; a blip a retry fixes isn't news.
+# Trade-off: a genuine bug alerts at ~09:00 instead of ~08:00, still before the open.
+# SMA_RETRY_UNTIL=0000 disables retries (e.g. a manual run you want to fail fast). A run started
+# after the deadline, like a re-run in the afternoon, never retries. Bad values also mean no retry.
+RETRY_EVERY_MIN="${SMA_RETRY_EVERY_MIN:-10}"
+RETRY_UNTIL="${SMA_RETRY_UNTIL:-0900}"
+[[ "$RETRY_EVERY_MIN" =~ ^[1-9][0-9]*$ ]] || RETRY_EVERY_MIN=10   # 0 would be a tight loop
+[[ "$RETRY_UNTIL" =~ ^([01][0-9]|2[0-3])[0-5][0-9]$ ]] || RETRY_UNTIL=0000
+hhmm_to_min() { local t=$((10#$1)); echo $(( t / 100 * 60 + t % 100 )); }  # 10#: "0900" isn't octal
+
 cd "$REPO" || { log "FATAL: repo $REPO missing"; exit 1; }
-log "start $JOB"
-docker compose --profile job run --rm "$JOB" >>"$LOG" 2>&1
-rc=$?
-log "end $JOB (exit $rc)"
+attempt=1
+while :; do
+  if [ "$attempt" -eq 1 ]; then log "start $JOB"; else log "start $JOB (attempt $attempt)"; fi
+  docker compose --profile job run --rm "$JOB" >>"$LOG" 2>&1
+  rc=$?
+  log "end $JOB (exit $rc)"
+  [ "$rc" -eq 0 ] && break
+  [ "$JOB" = "morning-run" ] || break
+  now_hhmm="$(date +%H%M)"
+  # An unreadable clock means stop, never "retry forever".
+  if ! [[ "$now_hhmm" =~ ^[0-9]{4}$ ]] \
+     || [ $(( $(hhmm_to_min "$now_hhmm") + RETRY_EVERY_MIN )) -gt "$(hhmm_to_min "$RETRY_UNTIL")" ]; then
+    [ "$attempt" -gt 1 ] && log "giving up after $attempt attempts (no retry may start after $RETRY_UNTIL)"
+    break
+  fi
+  log "attempt $attempt failed; retrying in $RETRY_EVERY_MIN min (last start by $RETRY_UNTIL)"
+  sleep $(( RETRY_EVERY_MIN * 60 ))
+  attempt=$((attempt + 1))
+done
 
 # --- 3b. Off-box heartbeat (see deploy/monitor/sma-heartbeat.sh for why) ----------
 # The intraday tick is excluded: it is gated to market hours, so its silence is normal and
